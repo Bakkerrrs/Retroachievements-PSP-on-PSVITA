@@ -1,0 +1,279 @@
+# ra_psp runtime configuration
+#
+# Put this at  ux0:pspemu/RA/RA_PSP.TXT  -- which is  ms0:/RA/RA_PSP.TXT  as the
+# PSP side sees it. The older locations (SEPLUGINS/, the device root, next to the
+# plugin) are still read so that moving the file cannot leave the console without
+# settings, but RA/ wins and the log says when an old one was used.
+#
+# Lines starting with #, ; or // are comments. Numbers may be decimal or
+# 0x-prefixed hex. Everything is optional; the compile-time defaults in
+# config/addresses.h apply to anything you leave out.
+#
+# Full reference: docs/configuration.md
+
+# =========================================================================
+# ACHIEVEMENTS -- the part you came for
+# =========================================================================
+
+# The PSP -> Vita channel. WITHOUT THIS NOTHING HAPPENS: no banners, no
+# reporting, no rich presence. It ships off because it writes to the memory
+# stick and that should not start by surprise.
+mailbox 1
+
+# The channel's heartbeat: a numbered `TEST n` banner every N ms. 0 = off.
+#
+# It is Spike B's instrument, not a feature: the numbering is how the Vita side
+# proved it lost no line and read none half-written. Turn it on only to measure
+# the channel again -- 15000 was the value used -- because a TEST every 15 s is
+# filler on top of the game and hides the unlock it shares the screen with.
+mailbox_test_ms 0
+
+# Where the per-game definition files live. The plugin appends the disc ID it
+# already detected, so this becomes ms0:/RA/ULUS10091.TXT with no further
+# configuration when you change games.
+cheevos_dir ms0:/RA/
+
+# An explicit set file, overriding cheevos_dir. For testing one set without
+# renaming anything; the log says when it takes precedence.
+# cheevos_file ms0:/RA/ULUS10091.TXT
+
+# Compute the RetroAchievements hash of the disc:
+# md5(PSP_GAME/PARAM.SFO ++ PSP_GAME/SYSDIR/EBOOT.BIN), the same algorithm as
+# rc_hash_psp(). This is what lets the console ask the server which game this is
+# and download its own definitions. Costs about 1 s of reading the EBOOT, and
+# sends nothing anywhere by itself.
+disc_hash 1
+
+# How long to wait for the Vita side to write a set that was just requested.
+#
+# THIS IS WHAT REMOVES THE REBOOT. Without it the plugin decided once, at
+# startup, that the game had no achievements -- and by the time the download
+# finished, seconds later, nobody was looking any more.
+#
+# Waiting costs nothing: it happens on the monitor thread, at priority 0x40,
+# below the game's own threads. The game runs exactly the same; the only thing
+# delayed is memory watching, which without definitions had nothing to watch.
+# So the timeout is generous on purpose. 0 disables waiting.
+set_wait_ms 120000
+set_poll_ms 1000
+
+# =========================================================================
+# RICH PRESENCE -- the "playing X, on stage Y" line on your profile
+# =========================================================================
+
+# Costs about 13 KB of the parse arena and sends nothing by itself: it writes an
+# RP line to the mailbox and the Vita side puts it in the ping.
+rp 1
+
+# How often to evaluate the script. Deliberately more often than the 120 s ping,
+# because the text is only sent when it CHANGES -- evaluating often is what makes
+# a stage change already be in place when the ping comes round.
+rp_interval_ms 10000
+
+# =========================================================================
+# NOTIFICATIONS
+# =========================================================================
+#
+# Banner policy lives here, on the PSP side, because this is the only side that
+# knows WHAT it is announcing.
+#
+# An unlock does not go through any of this. There is nothing to merge or rate
+# limit about an achievement that fires once in the life of a run, and delaying
+# it 800 ms behind a counter's banner would be absurd -- it goes straight out.
+
+# Minimum gap between banners FOR THE SAME LABEL. Per-label and not global: with
+# one global clock the noisiest watch starves the rare ones, and on hardware that
+# cost all three player_status events of a run, including the death.
+notify_min_ms 3000
+
+# Minimum gap between any two banners. Short -- it only stops two overlapping on
+# screen. What does not fit is queued, not dropped.
+notify_gap_ms 800
+
+# Total banners per session.
+notify_budget 100
+
+# =========================================================================
+# LOGGING
+# =========================================================================
+
+# How often the log buffer is pushed to storage even when nothing changed.
+flush_ms 2000
+
+# How often to write the "alive t=... logged=... budget_left=..." line.
+#
+# Keep this on. Once the report budget is spent the log stops growing, which
+# looks exactly like a crash -- that ambiguity already cost one debugging round.
+# 0 turns it off.
+heartbeat_ms 30000
+
+# Start the log empty instead of appending. Off by default: throwing away the
+# previous session without warning would be an unpleasant surprise.
+#
+# The log always appends, so one file can hold several sessions. That costs a few
+# tens of KB and breaks nothing, but it has an edge: the `t=` timestamps restart
+# at zero every session, so a file with three runs in it does not have one
+# timeline, it has three. Reading lines from the wrong session is easy -- it
+# happened once during development.
+#
+# Sessions are separated by the banner:
+#
+#     ========================================
+#     [RA-PSP] plugin started
+#     [RA-PSP] version: 0.1.0-phase1 (built ...)
+#
+# To read a file with several, find the LAST occurrence of "plugin started".
+# Or set log_reset 1 and stop thinking about it.
+log_reset 0
+
+# Force the log/config device instead of probing ms0: then ef0:.
+# device ms0:/
+
+# Dump every registered kernel module once at startup. Introspection left over
+# from phase 1; set to 0 once you have the layout you need.
+log_module_list 1
+
+# =========================================================================
+# SAFETY
+# =========================================================================
+
+# Allow reads outside memory a game can own (i.e. into kernel RAM).
+# Debugging only. The plugin runs in kernel mode; a bad read is fatal to the
+# system, not just to the plugin.
+allow_nongame 0
+
+# Issue a dcache writeback+invalidate before every read. Off by default: the
+# plugin and the game share the same CPU and data cache, so ordinary reads
+# already observe the game's stores. Only relevant for memory written by the
+# Media Engine or by DMA. See docs/devlog/02-risks-and-experiments.md, risk R4.
+cache_sync 0
+
+# How long to wait for the game's user module to appear. Plugins start before the
+# game is loaded, so this is not optional slack -- it is the normal path.
+module_wait_ms 30000
+
+# Minimum text-segment size for a user module to count as "the game".
+# Measured on hardware: sceKernelLibrary (a system library at 0x08800000) has a
+# 0xB80 text; a retail EBOOT has hundreds of KB to several MB. Without this gate
+# the search settles on the library 250 ms into boot and everything downstream
+# watches its heap instead of game state.
+main_module_min_text 0x10000
+
+# =========================================================================
+# INVESTIGATION TOOLING
+# =========================================================================
+#
+# Everything below is for finding addresses in a new game. Achievements do not
+# depend on any of it, and a normal installation can ignore this whole section.
+
+# How often the watch list and the change scanner are sampled. Deliberately slow:
+# a low-priority poll must not perturb the game's own timing.
+interval_ms 250
+
+# Maximum number of "memory changed" events written to the log per session.
+report_budget 200
+
+# ------------------------------------------------------------------ watches
+#
+# watch_rel <offset> <size> <label>
+#   Address = main module text_addr + offset. Preferred, because it survives a
+#   different load address and it documents what the address is relative to.
+#
+# watch <address> <size> <label>
+#   Absolute PSP address. Write down where the address came from in a comment.
+#
+# watch_ra <ra_address> <size> <label>
+#   A RetroAchievements address, straight out of a set. The plugin converts it
+#   with  psp = ra + 0x08000000  and logs both. See
+#   docs/devlog/03-address-mapping.md. On real hardware the useful RA window is
+#   0x00800000-0x01FFFFFF (the 24 MB user partition); anything below 0x00800000
+#   lands in kernel RAM and is refused unless allow_nongame is on.
+#
+# size is 1, 2 or 4 bytes.
+#
+# Watches are NOT per game: they live here and apply to whatever is running, so
+# entering a different game with this config keeps watching addresses that mean
+# nothing there. Harmless without `notify`, confusing with it.
+
+# Control entry: the first instruction of the game's own code. It must never
+# change. If it does, the read path is wrong, not the game.
+watch_rel 0x0 4 text_word0_control
+
+#   Provenance: <address from the RA set for ULUSxxxxx, achievement "...">
+# watch_ra 0x00212345 4 coins
+#
+#   Provenance: <how you found this PSP address -- PPSSPP search, scan log, ...>
+# watch 0x08A12345 4 coins
+
+# ------------------------------------------------------------- change scan
+#
+# When no explicit `scan` line is given and scan_auto is on, the scanner covers
+# the main module's own data+bss segment. That range is game-owned by
+# construction, which is what makes a first pass meaningful before any address is
+# known.
+scan_auto 1
+
+# How long to wait after the game module appears before taking the baseline.
+# Measured on hardware (ULES00468): the game memsets its arenas at startup with
+# fill patterns (0xFFFFFFFF, 0x11111111, 0x44444444) and burned the whole
+# 200-event budget in 5 seconds. Waiting folds those writes into the baseline
+# instead of reporting them.
+scan_settle_ms 10000
+
+# Polls in which more than this many slots changed at once are written as a
+# single summary line instead of one event per slot:
+#
+#   [RA-PSP] bulk t=27553 137 slots 0x08C389A4-0x08C6FFC4 (region sweep, ...)
+#
+# Why this exists. Hardware showed the same thing twice on ULES00468: the game
+# fills and clears a large arena (0x08C38000-0x08C70000 at t=27553, then the very
+# same slots again at t=47162, FFFFFFFF -> 00000000). Those sweeps ate the entire
+# 200-event budget in three instants. scan_settle_ms cannot fix it, because the
+# churn is still going at 47 seconds -- waiting longer just moves the problem.
+#
+# A poll only counts as a sweep if BOTH conditions hold: more than
+# scan_bulk_threshold slots changed, AND they span at least scan_bulk_span bytes.
+# Both are needed because the slot count alone depends on the stride. At a fine
+# stride an ordinary 64-byte struct write is 16 consecutive slots, and counting
+# slots alone would suppress exactly the detail you are looking for. The byte span
+# does not depend on the stride: sweeps cover hundreds of KB, a struct write
+# covers tens of bytes.
+scan_bulk_threshold 8
+scan_bulk_span 4096
+
+# scan <start> <end> <stride>
+#   Explicit range, overrides scan_auto. Use stride 0 for the finest stride that
+#   still fits the fixed 2048-slot sample table -- that is almost always what you
+#   want.
+#
+#   Coverage is the thing to watch, and hardware made this concrete: ULES00468 has
+#   18.5 MB of data+bss, so scan_auto ended up at a 9452-byte stride and 0.04%
+#   coverage. Useless for pinning down one value.
+#
+#   The workflow that works: leave scan_auto on for a first pass to see WHICH
+#   NEIGHBOURHOOD moves when you do something, then set an explicit narrow range
+#   with stride 0 for full coverage of that window.
+#
+# scan 0x08800000 0x0A000000 0
+
+# --------------------------------------------------------- memory dumps
+#
+# Dump memory to a file next to the log, for offline comparison against a dump
+# taken from PPSSPP. See docs/devlog/04-validating-addresses.md.
+#
+# dump_auto 1 dumps the main module's data+bss -- game memory by construction.
+# Off by default: it writes megabytes to the memory stick.
+#
+# dump_delay_ms is how long to wait before dumping, so you can bring the game to
+# a reproducible state first. The plugin blocks for this long on purpose.
+dump_auto 0
+dump_delay_ms 20000
+
+# dump    <psp_address> <bytes> <name>
+# dump_ra <ra_address>  <bytes> <name>
+#   Explicit ranges, up to 4 of them, 4 MB each. The log records the address, the
+#   equivalent RA address and an FNV-1a 32-bit checksum of the contents, so you
+#   can compare without transferring the file.
+#
+# dump    0x08A00000 0x00010000 heap1
+# dump_ra 0x00200000 0x00010000 fromra

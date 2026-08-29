@@ -1,0 +1,98 @@
+# ra_psp - SPIKE B: the PSP -> Vita channel
+#
+# Copy over ms0:/RA/RA_PSP.TXT (renaming it).
+#
+# ============================================================================
+# WHAT THIS RUN MEASURES
+# ============================================================================
+#
+# Spike A is already closed: a native banner sent from SceShell draws over a PSP
+# game running in Adrenaline. Verified on hardware.
+#
+# What is missing is the wire between the two ends:
+#
+#     PSP plugin detects            <- it can read the game's memory
+#           |
+#           v  THIS                 <- Spike B
+#           |
+#     notifier in SceShell          <- VERIFIED
+#
+# The PSP side writes lines to ms0:/RA/MAILBOX.TXT. The Vita side (ra_notify)
+# polls five possible paths every second, consumes COMPLETE lines and sends one
+# banner per line.
+#
+# Questions it answers in a single run:
+#
+#   1. Does the file cross from Adrenaline's sandbox to SceShell?
+#   2. With how much latency? The PSP side emits TEST n every 15 s; if the Vita
+#      side sees them 15 s apart and with no gaps, the latency is below the poll.
+#   3. Are split lines read? ra_notify counts every time it happens. That is the
+#      real risk according to Adrenaline's code: not visibility, atomicity.
+#   4. And as a bonus, the subtitle: the first two banners are an A/B pair.
+#
+# ============================================================================
+# WHAT TO EXPECT ON SCREEN
+# ============================================================================
+#
+#   ~5 s after ra_notify loads     "A: ONE LINE"
+#   ~11 s                          "B: TWO LINES" + "this is the second"
+#
+# Those two come one after the other on purpose: comparing two shapes back to
+# back does not depend on remembering what the one from three minutes ago looked
+# like. If B comes out with two lines and A with one, the 0x410 buffer's layout
+# is confirmed.
+#
+#   then, once in the game:
+#     "HELLO ULUS10091 RockmanRockman"   once, when the game is detected
+#     "TEST 1 t=..."  "TEST 2 t=..."     every 15 s
+#
+# The TESTs are numbered so gaps can be detected: if you see TEST 3 after TEST 1,
+# one was lost, and that is exactly what has to be measured.
+
+# ============================================================================
+# behaviour
+# ============================================================================
+
+interval_ms 250
+flush_ms 2000
+module_wait_ms 30000
+main_module_min_text 0x10000
+
+# The mailbox. Off by default in the other configs: it writes to the memory
+# stick and should not start by surprise.
+mailbox 1
+mailbox_test_ms 15000
+
+heartbeat_ms 30000
+log_module_list 0
+
+# OFF, and this cost a run. The previous version of this config carried
+# log_reset 1, which makes the logger open with PSP_O_TRUNC from the PSP side.
+# Under Adrenaline that goes through the __TRUNC__ path in
+# Adrenaline/user/msfs.c, which is marked NOT VERIFIED in
+# docs/devlog/vita-findings.md -- by me, in the same commit that set log_reset 1.
+#
+# If that open fails, the logger is left with no path, ra_log_path() returns ""
+# and the mailbox, which derived its directory from it, did not open either. One
+# cause and three symptoms: no PSP log, no mailbox, and no in-game notifications.
+#
+# The code can no longer fail that way -- if the truncation fails it appends and
+# says so; and the mailbox probes on its own if the log resolved no path -- but
+# there is no reason to truncate from this side. Delete the log by hand if it
+# gets in your way.
+log_reset 0
+
+report_budget 50
+cache_sync 0
+allow_nongame 0
+
+# ============================================================================
+# watches and scan
+# ============================================================================
+#
+# At a minimum: this run is about the channel, not about memory. With the scanner
+# off the log stays clean for what matters, which is the `mailbox` lines.
+
+watch_rel 0x0 4 text_word0_control
+scan_auto 0
+dump_auto 0

@@ -1,0 +1,71 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  prx:
+    name: PSP plugin (ra_psp.prx)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Runs the build inside the official PSPSDK image rather than using it as
+      # a job container: the image is Alpine-based and does not ship the Node
+      # runtime that actions/checkout needs.
+      - name: Build ra_psp.prx
+        run: |
+          docker run --rm -v "$PWD":/src -w /src pspdev/pspdev:latest \
+            sh -c 'set -e; psp-config --pspsdk-path; make clean; make'
+
+      - name: Show artifact
+        run: ls -l src/ra_psp.prx
+
+      # Pure-logic tests (log formatter, parsers) built with the container's
+      # host compiler against the real PSPSDK headers.
+      - name: Host tests
+        run: |
+          docker run --rm -v "$PWD":/src -w /src pspdev/pspdev:latest \
+            sh -c 'set -e; make -C tests run'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ra_psp-prx
+          path: |
+            src/ra_psp.prx
+            dist/RA_PSP.TXT
+            dist/PLUGINS.TXT.example
+
+  vita-spike-a:
+    name: Route A spike A (ra_spike_a.suprx)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # vdpm's bootstrap pulls a prebuilt VitaSDK. The spike deliberately needs
+      # no taihen_stub, so a base VitaSDK install is enough.
+      - name: Install VitaSDK
+        run: |
+          set -e
+          git clone --depth 1 https://github.com/vitasdk/vdpm.git /tmp/vdpm
+          cd /tmp/vdpm
+          export VITASDK=/usr/local/vitasdk
+          ./bootstrap-vitasdk.sh
+          echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+
+      - name: Build ra_spike_a.suprx
+        run: |
+          set -e
+          cd route-a/vita/spike_a
+          cmake -S . -B build
+          cmake --build build
+          ls -l build/ra_spike_a.suprx
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ra_spike_a-suprx
+          path: route-a/vita/spike_a/build/ra_spike_a.suprx

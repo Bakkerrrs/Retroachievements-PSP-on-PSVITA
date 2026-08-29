@@ -1,0 +1,164 @@
+# ra_psp - Mega Man: Powered Up (USA) -- REAL ACHIEVEMENTS
+#
+# Copy over ms0:/RA/RA_PSP.TXT (renaming it).
+#
+# ============================================================================
+# WHAT THIS IS
+# ============================================================================
+#
+# Until now the watches were written by hand: "look at this address and tell me
+# when it changes". This is a different thing.
+#
+# The `cheevo` lines below are definitions in RetroAchievements' MemAddr syntax
+# -- the same one the site uses -- and they are evaluated by rcheevos, the same
+# library RetroArch and PPSSPP use, running inside the kernel plugin on the PSP.
+#
+# What there is NOT yet at this point: networking, login or set download. The
+# definitions are written by hand here.
+#
+# ============================================================================
+# THE SYNTAX, THE MINIMUM TO READ WHAT IS BELOW
+# ============================================================================
+#
+#   0xH<addr>   read 8 bits      0x<addr>  read 16 bits    0xX<addr>  read 32 bits
+#   =  <  >  <=  >=  !=          comparisons
+#   _                            logical AND between conditions
+#   d0xH<addr>                   the PREVIOUS poll's value ("delta")
+#
+# The addresses are in RetroAchievements' space, without the 0x08000000. The
+# plugin translates with  psp = ra + 0x08000000  inside the peek, so the
+# definitions are literally the same ones that would work in PPSSPP.
+#
+# Line format:   cheevo <id> <definition> <title to end of line>
+#
+# NOTE -- this inline form works ONLY for definitions WITHOUT SPACES, which is
+# the case for the three below. Real sets can contain them: the 16-bit read
+# prefix serialises as "0x " with a space. For those, use `cheevos_file` and the
+# tab-separated file tools/ra_fetch.py generates -- see full-set.txt.
+#
+# The title is the banner's text, and the banner holds 63 characters. Keep them
+# short.
+#
+# ============================================================================
+# THE THREE ACHIEVEMENTS, AND WHY THESE
+# ============================================================================
+#
+# None uses an address that is not verified on YOUR console. All three can be
+# earned in a couple of minutes, and all three fail differently if something is
+# wrong, which is what makes them useful as a test rather than as decoration.
+#
+#   1  "Enter Cut Man"
+#      The simplest: a single condition. If this one does not fire, nothing
+#      fires, and the problem is in the whole path, not in the definition.
+#
+#   2  "Die on Cut Man"
+#      Two conditions with AND. It checks that `_` works and that both addresses
+#      are read in the same poll.
+#
+#   3  "Take a hit"
+#      It uses `delta`: it fires when health NOW is lower than at the previous
+#      poll. That exercises rcheevos' memory mechanism, which is the part a
+#      broken peek could not fake -- it needs two coherent reads of the same
+#      address separated in time.
+#
+# ============================================================================
+# WHAT TO EXPECT
+# ============================================================================
+#
+#  1. Start the game and reach the menu.   -> banner "HELLO ULUS10091 ..."
+#  2. Enter Cut Man's stage.               -> banner "Unlocked: Enter Cut Man"
+#  3. Take a hit.                          -> banner "Unlocked: Take a hit"
+#  4. Die.                                 -> banner "Unlocked: Die on Cut Man"
+#
+# Each comes out ONCE. If one repeated, that is a bug and it has to be reported:
+# rcheevos returns TRIGGERED once and INACTIVE afterwards, and the plugin also
+# carries its own flag.
+#
+# None should fire by itself at startup, even if the condition already holds:
+# rcheevos requires it to be false for at least one poll first (the WAITING
+# state). If you enter the game and "Die on Cut Man" fires without your having
+# died, that is THE bug to report.
+#
+# ============================================================================
+# WHAT TO LOOK FOR IN THE LOG
+# ============================================================================
+#
+#   [RA-PSP] cheevos: 3 active of 3, arena NNNN/327680 bytes
+#   [RA-PSP] ACHIEVEMENT 1 unlocked: Enter Cut Man
+#
+# The arena line is a fact that is needed: it says how much memory rcheevos
+# really consumes per definition. With three achievements it will be little; it
+# serves to estimate whether a whole 143-achievement set fits, which is what
+# decides whether the next step needs a different memory strategy.
+#
+# If an achievement does NOT parse, it comes out like this, with rcheevos' error
+# code:
+#
+#   [RA-PSP] cheevo N '...': the definition does NOT parse (rc error -X)
+#
+# An achievement that fails to parse does NOT vanish silently, on purpose: if it
+# did, "it did not fire" would be indistinguishable from "it never existed".
+
+# ============================================================================
+# behaviour
+# ============================================================================
+
+interval_ms 250
+flush_ms 2000
+module_wait_ms 30000
+main_module_min_text 0x10000
+
+report_budget 2000
+heartbeat_ms 30000
+log_reset 0
+log_module_list 0
+
+cache_sync 0
+allow_nongame 0
+
+# ============================================================================
+# mailbox and notices
+# ============================================================================
+
+mailbox 1
+mailbox_test_ms 0
+
+notify_min_ms 3000
+notify_gap_ms 800
+notify_budget 200
+
+# ============================================================================
+# achievements
+# ============================================================================
+#
+# An unlock does NOT go through notify's brakes: it goes straight to the mailbox.
+# An achievement unlocks once in the life of a run, so there is nothing to
+# rate-limit or merge, and delaying it behind a counter's banner would be absurd.
+
+#   0xH00ae7676 = stage_id, and 01 = Cut Man (New Style) per the set's note.
+cheevo 1 0xH00ae7676=1 Enter Cut Man
+
+#   And also 0xH00af67f4 = player_status, 03 = Dead.
+cheevo 2 0xH00ae7676=1_0xH00af67f4=3 Die on Cut Man
+
+#   0xH00af6af8 = health. `d0xH` is the previous poll's value, so this says
+#   "health now is lower than before", i.e. you have just been hit. The second
+#   condition keeps it from firing on the stage transition, when health goes from
+#   28 to 0 on death or from 0 to 28 on respawn.
+cheevo 3 0xH00af6af8<d0xH00af6af8_0xH00af6af8>0 Take a hit
+
+# ============================================================================
+# watches -- the usual ones, for context in the log
+# ============================================================================
+#
+# No `notify`: in this run the banners have to be the achievements'. If a banner
+# shows, it is an unlock, and that makes "nothing came out" mean something.
+
+watch_rel 0x0 4 text_word0_control
+watch_ra 0x00ae7676 1 stage_id
+watch_ra 0x00af6af8 1 health
+watch_ra 0x00ae88d9 1 lives
+watch_ra 0x00af67f4 1 player_status
+
+scan_auto 0
+dump_auto 0

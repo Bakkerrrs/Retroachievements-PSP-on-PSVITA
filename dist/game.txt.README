@@ -1,0 +1,33 @@
+game.txt -- the PSP-side plugin list
+====================================
+
+Goes at  ms0:/seplugins/game.txt , which seen from the Vita is
+ux0:pspemu/seplugins/game.txt .
+
+FORMAT (PRO CFW, which is what Adrenaline uses)
+
+    <path in the PSP namespace> <0|1>
+
+One line per plugin. The trailing 1 enables it; with 0 it stays listed but off,
+which is the clean way to disable something without deleting the line.
+
+    ms0:/seplugins/ra_psp.prx 1
+
+CAREFUL: this is NOT the same system as taiHEN's config.txt on the Vita side.
+They are two different plugin loaders, with different formats and different
+reload rules:
+
+    PSP side     ms0:/seplugins/game.txt     <path> <0|1>
+                 re-read when the game launches, no reboot needed
+
+    Vita side    ur0:tai/config.txt          sections *KERNEL, *main, *TITLEID
+                 re-read on reboot, or via HENkaku Settings' reload
+
+WHY THIS FILE IS HERE
+
+It disappeared from the memory stick at some point between the phase 3 runs and
+the Spike B ones. The .prx and RA_PSP.TXT were still copied and still correct,
+but with no game.txt nothing loaded them: no log, no mailbox, no notifications
+in-game. It took three runs to spot, because the time was spent theorising about
+the code instead of looking at what was actually on the disk. See
+docs/devlog/vita-findings.md.

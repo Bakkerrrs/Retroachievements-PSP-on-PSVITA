@@ -1,0 +1,125 @@
+# ra_psp - configuration for Every Extend Extra (ULES00468)
+#
+# Experiment R1b. Copy over ms0:/RA/RA_PSP.TXT (renaming it) and DELETE the log
+# before booting: the log appends.
+#
+# ------------------------------------------------------------------ provenance
+#
+# Every address in this file came out of ONE run on real hardware (PSP-1000
+# under Adrenaline, plugin v4 stamp 03:05:29, a 284-line log). Not one address
+# is assumed or copied from elsewhere.
+#
+# The game module's ranges, read from its own SceModule:
+#
+#   text  0x08804000 - 0x08941657   (0x0013D658)
+#   data  0x08941658 - 0x08BF9AA3   (0x002B844C)
+#   bss   0x08BF9AA4 - 0x09BB6ADF   (0x00FBD03C)
+#
+# The three addresses below are in bss, not on the heap. That is what makes the
+# experiment conclusive: bss is placed by the linker at a fixed offset from the
+# module's base, and the base is 0x08804000 both on hardware (ARK-4's GAME_TEXT)
+# and in PPSSPP. If a bss address does NOT match between the two, the problem is
+# not the memory allocator: it is something deeper, and that has to be known
+# before writing a line of achievement code.
+
+# ------------------------------------------------------------------ behaviour
+
+interval_ms 250
+flush_ms 2000
+module_wait_ms 30000
+main_module_min_text 0x10000
+
+# Higher than usual: the scan below is full-coverage, so every word that moves in
+# the window produces a line. 1000 events is ~70 KB of log, which the memory
+# stick takes without noticing.
+report_budget 1000
+
+heartbeat_ms 30000
+
+# Start the log empty instead of appending. Off by default: throwing away the
+# previous session without warning would be an unpleasant surprise.
+#
+# The log always appends (PSP_O_APPEND), so one file can hold several sessions.
+# That breaks nothing and costs a few tens of KB, but it has a sharp edge: the
+# `t=` timestamps restart at zero every session, so a file with three runs in it
+# does not have one timeline, it has three. Reading lines from the wrong session
+# is easy -- it happened once during development.
+#
+# Sessions are separated by the banner:
+#
+#     ========================================
+#     [RA-PSP] plugin started
+#     [RA-PSP] version: 0.1.0-phase1 (built ...)
+#
+# To read a file with several, find the LAST occurrence of "plugin started". Or
+# set log_reset 1 and stop thinking about it.
+log_reset 0
+
+# The module list is already documented across three runs. Out of the log.
+log_module_list 0
+
+cache_sync 0
+allow_nongame 0
+
+# --------------------------------------------------------------------- watches
+
+# Control. The first instruction of the game's own code: 0x27BDFFE0, which is
+# addiu $sp, $sp, -32, the canonical MIPS function prologue. If this changes, the
+# read path is wrong, not the game.
+watch_rel 0x0 4 text_word0_control
+
+# Candidate 1 -- the best of the three.
+#   Provenance: hardware, scan[1142]. Values observed, in order:
+#     t=71489  0x00000000 -> 0x00000005
+#     t=71765  0x00000005 -> 0x0000000D   (13)
+#     t=72043  0x0000000D -> 0x00000016   (22)
+#     t=72323  0x00000016 -> 0x00000019   (25)
+#   A small integer counter growing monotonically. Integers are the easiest thing
+#   to recognise by eye in PPSSPP, and what an RA set would use.
+#   RA = 0x0138CB20   offset from the module's base = 0xB88B20
+watch 0x0938CB20 4 cand_counter
+
+# Candidate 2.
+#   Provenance: hardware, scan[1110]. IEEE-754 floats sweeping smoothly, ~1.2
+#   units every 280 ms:
+#     C1C922D1 C1D35C2A C1DC72B2 C1E5893A C1EFC293 C1F8D91B C200F7D1 C2061479
+#      -25.14   -26.42   -27.55   -28.69   -29.97   -31.11   -32.24   -33.52
+#   A live object's position or velocity. Useful because continuous motion is
+#   recognisable without ambiguity.
+#   RA = 0x01342DA0   offset = 0xB3EDA0
+watch 0x09342DA0 4 cand_float_sweep
+
+# Candidate 3.
+#   Provenance: hardware, scan[1109]. It oscillates between 0x40000000 (2.0f) and
+#   0x3FFEB852 (1.99f). Weaker than the other two: two alternating values could
+#   be a coincidence.
+#   RA = 0x013408B4   offset = 0xB3C8B4
+watch 0x093408B4 4 cand_float_pair
+
+# ----------------------------------------------------------------------- scan
+#
+# TOTAL coverage of an 8 KB window around candidate 1.
+#
+# 8192 bytes / stride 4 = 2048 slots, which is exactly RA_SCAN_MAX_SLOTS. It is
+# the first run with 100% coverage: the previous three used scan_auto over
+# 18.5 MB of data+bss and ended up at stride 9452 and 0.04% coverage, which is
+# good for seeing WHICH NEIGHBOURHOOD moves but never for pinning a value down.
+#
+# What to expect: the counter's neighbours. If 0x0938CB20 is a field of a struct,
+# the neighbouring fields will move with it, and that says what kind of struct it
+# is.
+scan 0x0938C000 0x0938E000 0
+
+# With stride 4 the sweep criterion by slot count alone would be
+# counterproductive -- a 64-byte struct write is 16 consecutive words. Hence the
+# span condition: BOTH are needed, more than 8 slots AND at least 0x1000 bytes of
+# range. A struct does not reach 0x1000; an allocator memset does.
+scan_bulk_threshold 8
+scan_bulk_span 4096
+
+# The counter started moving at t=71489, long after the startup sweeps (t=27569
+# and t=28005). 10 s is still enough for the baseline not to swallow the initial
+# fills.
+scan_settle_ms 10000
+
+dump_auto 0

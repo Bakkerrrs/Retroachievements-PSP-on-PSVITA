@@ -1,0 +1,190 @@
+# ra_psp - Mega Man: Powered Up (USA) -- EXPERIMENT R1c
+#
+# Copy over ms0:/RA/RA_PSP.TXT (renaming it).
+#
+# ============================================================================
+# THE QUESTION
+# ============================================================================
+#
+# In the two previous runs, five watches read 0 and stayed at 0 for the whole
+# session:
+#
+#   character           selected_char_low    current_mode
+#   difficulty          score
+#
+# That is AMBIGUOUS, and the ambiguity is the entire problem:
+#
+#   (a) the correct value IS 0 -- Mega Man = character 0, New Style = mode 0,
+#       Normal = difficulty 0. It all fits.
+#   (b) the address is DEAD -- it is .bss nobody ever wrote, and reading 0 means
+#       nothing.
+#
+# Both cases produce exactly the same reading. There is no way to separate them
+# by observing: the value has to be MADE TO MOVE.
+#
+# ============================================================================
+# WHY IT MATTERS MORE THAN IT LOOKS
+# ============================================================================
+#
+# For the achievement layer this is not a curiosity. An achievement condition of
+# the form  difficulty == 0  over a dead address is PERMANENTLY TRUE.
+#
+#   - an achievement that never fires is noticed immediately
+#   - an achievement that fires too much is worse, and far harder to see
+#
+# Of R1b's 15 addresses, 10 came out confirmed and 4 in exactly this ambiguous
+# state. Almost a third. If that proportion resembles the 365 notes in the set,
+# that is a lot of addresses we cannot answer for.
+#
+# ============================================================================
+# WHY THESE FIVE TOGETHER
+# ============================================================================
+#
+# Look at the addresses:
+#
+#   0x00ae8955  character
+#   0x00ae8956  difficulty
+#   0x00ae8957  current_mode
+#
+# Three CONSECUTIVE bytes. It is a run-configuration struct. If all three move to
+# their documented values, that is not three separate confirmations: it is the
+# whole structure falling into place, and that does not happen to a wrong offset.
+#
+# And selected_char_low (0x00a6c400) describes the same thing as character from
+# the other end of the notes' range -- the lowest of the 365. If the two move
+# together when the character changes, we have the same information confirmed by
+# two independent addresses 500 KB apart.
+#
+# ============================================================================
+# WHAT TO DO -- five minutes, and every step is visible on screen
+# ============================================================================
+#
+# All five carry `notify`, so there is NO need to wait for the log: if the banner
+# shows, the address is live. If it does not, it is dead. Immediate answer.
+#
+#  1. In the main menu, go into options and change the DIFFICULTY.
+#       -> banner "difficulty 0 -> 1"   (the note: 01=Easy 00=Normal 02=Hard)
+#       -> Hard should give 2
+#     If no banner shows: 0x00ae8956 is dead. That is the result.
+#
+#  2. Put it back to Normal, or leave it. It makes no difference to the rest.
+#
+#  3. In the main menu, choose OLD STYLE instead of New Style.
+#       -> banner "current_mode 0 -> 1"  (the note: 00=New Style 01=Old Style)
+#     If you have Construction unlocked, go in there too: it should give 2.
+#
+#  4. In Stage Select, choose a CHARACTER other than Mega Man (Roll, Proto Man,
+#     or whichever you have unlocked).
+#       -> banner "character 0 -> N"
+#       -> banner "selected_char_low 0 -> N"
+#     BOTH have to show. If only one does, that asymmetry is the finding: one of
+#     the two notes describes something else.
+#     (With notify_min_ms 3000 and gap 800 both fit easily: they are one event
+#     each, not a burst.)
+#
+#  5. Enter a stage and KILL AN ENEMY or pick up a points item.
+#       -> banner "score 0 -> N"
+#     This is the weakest of the five: the note says only "Score", with no size
+#     marker, and we read it as 32 bits by elimination. If the number that comes
+#     out is absurd (millions for killing one enemy), the size is wrong and it
+#     has to be tried as 16 bits. A strange number is information too.
+#
+# ============================================================================
+# HOW TO READ THE RESULT
+# ============================================================================
+#
+# There is no single good result. All three are useful and have to be recorded as
+# they are:
+#
+#   ALL of them move to documented values
+#       -> all five are confirmed, and the 3-byte struct reinforces the whole
+#          mapping. R1c settled.
+#
+#   ONE never moves
+#       -> that address is dead or describes something else. It has to be marked
+#          NOT verified and the achievement layer must not use it blindly. This
+#          is the result that justifies the experiment.
+#
+#   ONE moves to a value the note does not cover
+#       -> the note is incomplete or we are reading it at the wrong size. Just as
+#          useful: it says exactly what to review.
+#
+# The log keeps the detail with the address and the old/new value, so the banner
+# is for you and the log is the evidence.
+
+# ============================================================================
+# behaviour
+# ============================================================================
+
+interval_ms 250
+flush_ms 2000
+module_wait_ms 30000
+main_module_min_text 0x10000
+
+report_budget 2000
+heartbeat_ms 30000
+log_reset 0
+log_module_list 0
+
+cache_sync 0
+allow_nongame 0
+
+# ============================================================================
+# mailbox and notices
+# ============================================================================
+
+mailbox 1
+mailbox_test_ms 0
+
+notify_min_ms 3000
+notify_gap_ms 800
+notify_budget 200
+
+# ============================================================================
+# watches
+# ============================================================================
+#
+# Unlike notify-chain.txt, inputs_1 and pos_x are NOT here: they are noise for
+# this experiment and would fill the log between one step and the next. health
+# does not carry notify either -- the banners have to be only the experiment's,
+# so that "no banner showed" means something.
+
+# Control. It must never change.
+watch_rel 0x0 4 text_word0_control
+
+# --- THE FIVE UNDER TEST ---
+
+#   note: "Current Character (Definitive One)"
+watch_ra 0x00ae8955 1 character notify
+
+#   note: "Current Difficulty (More Consistent): 01=Easy 00=Normal 02=Hard"
+watch_ra 0x00ae8956 1 difficulty notify
+
+#   note: "Current mode: 00=New Style 01=Old Style 02=Construction 03=Playtest 04=Challenge"
+watch_ra 0x00ae8957 1 current_mode notify
+
+#   note: "Selected Character"  -- the lowest-addressed of the 365 notes
+watch_ra 0x00a6c400 1 selected_char_low notify
+
+#   note: "Score"  -- size undocumented, read as 32 bits by elimination
+watch_ra 0x00af62f8 4 score notify
+
+# --- context: to the log, so you know where you were when each thing happened ---
+
+#   note: "Stage ID: 00=Proto Eye 01=Cut Man (New Style) ... 21=Main Menu 22=Stage Select"
+watch_ra 0x00ae7676 1 stage_id notify
+
+#   note: "Your Health <------ Use"
+watch_ra 0x00af6af8 1 health
+
+#   note: "[8-bit] Lives"
+watch_ra 0x00ae88d9 1 lives
+
+#   note: "Player Status? 01=Normal 02=Uncontrolable 03=Dead 04=Stage Clear"
+watch_ra 0x00af67f4 1 player_status
+
+# ============================================================================
+# scan: off
+# ============================================================================
+scan_auto 0
+dump_auto 0

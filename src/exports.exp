@@ -1,0 +1,18 @@
+# PRX export table for ra_psp.
+#
+# syslib is the mandatory pseudo-library every PRX must export. module_start and
+# module_info are required; module_stop is optional but we export it so the
+# module can be stopped cleanly and flush its log.
+#
+# Format and required entries follow pspsdk's psp-build-exports and the working
+# example in ARK-4 extras/modules/bsod/kernel/exports.exp.
+
+PSP_BEGIN_EXPORTS
+
+PSP_EXPORT_START(syslib, 0, 0x8000)
+PSP_EXPORT_FUNC_HASH(module_start)
+PSP_EXPORT_FUNC_HASH(module_stop)
+PSP_EXPORT_VAR_HASH(module_info)
+PSP_EXPORT_END
+
+PSP_END_EXPORTS

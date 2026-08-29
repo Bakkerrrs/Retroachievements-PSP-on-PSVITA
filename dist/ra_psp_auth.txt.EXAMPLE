@@ -1,0 +1,157 @@
+# ra_psp - RetroAchievements credentials
+#
+# Copy this to  ux0:pspemu/RA/ra_psp_auth.txt , renaming it (drop the .EXAMPLE).
+# The module that reads it runs on the Vita side, which is why it goes there and
+# not somewhere the PSP side would look.
+#
+# ============================================================================
+# HOW IT WORKS: YOU TYPE THE PASSWORD ONCE AND IT DISAPPEARS
+# ============================================================================
+#
+# Fill in `user=` and `password=` with what you already know by heart. On the
+# first run the plugin logs in to RetroAchievements, gets a token, and REWRITES
+# THIS FILE: it drops the `password=` line and leaves `token=` in its place.
+# From then on the password exists neither on disk nor in memory.
+#
+# This is the same path other clients take (odelot's MiSTer client among them):
+# asking for a password is friendlier than making you extract a token with a
+# separate tool, and swapping it for the token as soon as possible is what makes
+# that acceptable.
+#
+# Details of the rewrite, because they matter:
+#
+#   - It happens AFTER a successful login, never before. If the login fails the
+#     file is left as it was, so you can fix the password and try again.
+#   - If the rewrite itself fails (full card, permissions) the log shouts about
+#     it: the session keeps working but YOUR PASSWORD IS STILL IN THE FILE and
+#     you have to delete it by hand.
+#   - If the token ever stops working: delete the `token=` line, put `password=`
+#     back, and the cycle repeats.
+#
+# If you would rather never write the password at all, put `token=` in directly
+# and leave `password=` out. The token wins if both are present: there is no
+# reason to send a password over the network when a working token exists.
+# To get one:
+#
+#   python3 tools/ra_fetch.py --user YOUR_USERNAME --login
+#
+# (asks once, does not store it, prints the token). If you use RetroArch you
+# already have one in retroarch.cfg as `cheevos_token`.
+#
+# ============================================================================
+# IT TRAVELS IN THE CLEAR. READ THIS BEFORE TYPING A PASSWORD
+# ============================================================================
+#
+# The connection is plain HTTP, because the Vita has no TLS usable against
+# Cloudflare (docs/devlog/11-networking.md). That means that on the first run,
+# and only on that run, YOUR RETROACHIEVEMENTS PASSWORD CROSSES THE NETWORK IN
+# PLAIN TEXT. After that only the token travels.
+#
+# What that actually means, without dressing it up:
+#
+#   - Anyone with access to your WiFi can read it during that first run.
+#   - A password opens the whole account; the token only works against RA's API
+#     and can be invalidated without touching the account.
+#   - If you reuse that password anywhere else, change it there.
+#
+# If your network is not trustworthy, use the token route: you get it from a PC
+# over HTTPS and no password is ever written here.
+#
+# ============================================================================
+# THE FIRST RUN LOSES ITS BANNERS. ONLY THE FIRST
+# ============================================================================
+#
+# There is a Vita defect, measured on hardware: if a process receives more than
+# roughly 256 bytes from the network at once, system notifications stop working
+# in THAT PROCESS until the console is rebooted. The whole chain of measurements
+# is in docs/devlog/11-networking.md.
+#
+# The plugin dodges it by reading only what it needs (16 bytes) when reporting an
+# unlock. But logging in with a password has to read the whole response, because
+# the token is inside it. Consequence: ON THE RUN THAT LOGS IN you will not see
+# banners. On later runs you will, because the token is already there and the
+# login does not repeat.
+#
+# If even that once bothers you, use the token route and the plugin never logs
+# in at all.
+#
+# ============================================================================
+# THIS FILE REPORTS FOR REAL
+# ============================================================================
+#
+# With `submit=1`, every achievement unlocked on the console IS WRITTEN TO YOUR
+# RetroAchievements PROFILE, and that is permanent: there is no undo from the
+# client. You can delete an achievement from the website.
+#
+# The lock is on twice by design: for this file to do anything you have to write
+# your own username and password into it, which is already a deliberate act. If
+# you want to watch without reporting, set `submit=0` and everything else works
+# the same -- achievements are still detected and still shown on screen.
+#
+# ============================================================================
+# THE SETTINGS
+# ============================================================================
+#
+#   user=       Your RetroAchievements username. Required.
+#
+#   password=   Your password. Used once; the plugin deletes this line when it
+#               rewrites the file. Optional if you supply token=.
+#
+#   token=      Connect API token. Written by the plugin after login, or set by
+#               you. Optional if you supply password=. If both are present, this
+#               one wins.
+#
+#   submit=     1 (as shipped) writes unlocks to your RetroAchievements profile.
+#               Permanent. 0 detects and displays them without reporting
+#               anything.
+#
+#   hardcore=   0 (default) softcore. 1 hardcore.
+#               Anything other than "1" reads as 0.
+#
+#   unlocks=    1 (default) asks at startup for the list of achievements you
+#               ALREADY have, so replaying does not celebrate the same ones
+#               again. 0 turns that request off. What you unlock yourself is
+#               still remembered either way: that costs no network.
+#
+# Format: one `key=value` per line. Spaces around the `=` and at the end of the
+# line are ignored, as are blank lines and lines starting with `#` or `;`.
+#
+# ============================================================================
+
+user=YOUR_USERNAME
+password=YOUR_PASSWORD
+
+# Report for real. Set to 0 if you would rather look before anything is written
+# to your profile.
+submit=1
+
+# Softcore (0) by default, and deliberately. Hardcore has stricter rules at RA,
+# and on top of that the server does not recognise this client -- it says so
+# itself by injecting a "Warning: Unknown Emulator" entry into the set, which
+# means a hardcore unlock would be silently converted to softcore anyway.
+# Claiming less is reversible; claiming more is not.
+hardcore=0
+
+# Do not celebrate the same thing twice.
+#
+# Without this, an achievement you already had fires again on a replay and pops a
+# notification. The server does not mind -- it answers "User already has this
+# achievement awarded" -- but you see a celebration for something you already
+# owned.
+#
+# Finding out costs reading a ~900-byte response, and receiving a lot at once is
+# exactly what breaks the Vita's notifications (docs/devlog/11-networking.md).
+# So it happens AT STARTUP and not during play. Verified on hardware: three large
+# reads in a row (login plus two sets, 2954 bytes) and every banner still came
+# out, including the ones with the game already running.
+#
+# Even so, if turning it on makes your notifications stop, set `unlocks=0` and
+# say so. The only thing you lose is the list of what you had from BEFORE; what
+# you unlock during the session is still remembered, because that costs no
+# network.
+#
+# It asks for ALL the sets you have under <ms>/RA, because at startup it does not
+# yet know what you are going to play. Each set needs its `game` line -- the
+# console writes it when it downloads the set; a set from an older version can be
+# refreshed by deleting its .TXT and .JSON.
+unlocks=1

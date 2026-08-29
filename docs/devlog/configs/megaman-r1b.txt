@@ -1,0 +1,228 @@
+# ra_psp - Mega Man: Powered Up (USA) -- EXPERIMENT R1b
+#
+# Copy over ms0:/RA/RA_PSP.TXT (renaming it) and DELETE the log before booting:
+# the log appends.
+#
+# ============================================================================
+# PROVENANCE
+# ============================================================================
+#
+# RetroAchievements ID 3582, 143 achievements, 365 code notes.
+# ISO hash: 4e7ff49beb64ecb8d59f8b4e881af6e8 -- the only hash registered for that
+# entry, checked against API_GetGameList.php?i=41&h=1&f=1.
+#
+# EVERY address below comes from the code notes tab of
+# retroachievements.org/game/3582, with its literal description beside it. None
+# is assumed, none comes from a scan of ours. That is what makes this a real R1b
+# and not our own version of R1b.
+#
+# The plugin converts with  psp = ra + 0x08000000  and writes both addresses to
+# the log, so the conversion stays auditable. See
+# docs/devlog/03-address-mapping.md.
+#
+# ============================================================================
+# WHAT IS ALREADY VERIFIED BEFORE SWITCHING ON
+# ============================================================================
+#
+# The first-contact run (v6, stamp 03:38:48) gave this game's real module ranges,
+# read from its own SceModule:
+#
+#   module  RockmanRockman   (disc ID ULUS10091, not ULUS10062)
+#   text    0x08804000 - 0x08A27ABF   2,243,264 bytes
+#   data    0x08A27AC0 - 0x08A6C381     280,770 bytes
+#   bss     0x08A6C382 - 0x08AFB96D     587,244 bytes
+#
+# Crossing that with the 365 code notes, converted with psp = ra + 0x08000000:
+#
+#   360 notes -> 0x08A6C400 to 0x08AF6FEB, ALL inside .bss
+#     they start        126 bytes after bss begins
+#     they end       18,818 bytes before bss ends
+#     they span       96.8% of bss's 587,244 bytes
+#
+#     5 notes -> 0x0900009D, 0x0908009D, 0x0922036C, 0x095A0044, 0x095A008C
+#                OUTSIDE the module. Heap.
+#
+# This is the strongest thing that has turned up in the whole project, and it is
+# worth seeing why. The notes were written by someone else, with PPSSPP, knowing
+# nothing about this plugin. Adding 0x08000000 to them lands them inside the
+# module's .bss segment as measured on real hardware, and they fill it almost end
+# to end. That does not happen to a wrong offset: if the mapping were wrong, the
+# notes would scatter across text, the heap or outside the partition, they would
+# not line up with .bss at 96.8%.
+#
+# And it gives a prediction that can fail, which is what makes it an experiment
+# and not an illustration:
+#
+#   .bss is placed by the LINKER, at a fixed offset from the module's base, and
+#   the base is 0x08804000 in both environments. The 360 .bss notes MUST match.
+#
+#   the heap depends on the order and size of previous allocations, and PPSSPP
+#   reimplements the allocator rather than running it. The 5 loose notes MAY not
+#   match.
+#
+# Hence the last watch is one of the heap ones. Its failing would not be a
+# problem with the experiment: it would be the result.
+#
+# ============================================================================
+# WHAT TO DO WITH THE CONSOLE, AND WHAT TO EXPECT
+# ============================================================================
+#
+# This is what makes the experiment conclusive. It is not "let us see if
+# something changes": it is "let us see if THE VALUE THE NOTE SAYS comes out".
+#
+#  1. Let it reach the main menu.
+#       -> stage_id must read 0x21   (the note: "21 = Main Menu")
+#
+#  2. Enter Stage Select.
+#       -> stage_id must read 0x22   (the note: "22 = Stage Select")
+#
+#  3. Before anything else, press directions in the menu, one at a time, without
+#     hurrying (a second each: the poll is 250 ms).
+#       Up     -> inputs_1 bit4 = 0x10
+#       Right  -> inputs_1 bit5 = 0x20
+#       Down   -> inputs_1 bit6 = 0x40
+#       Left   -> inputs_1 bit7 = 0x80
+#       Start  -> inputs_1 bit3 = 0x08
+#       L / R  -> inputs_2 bit0 / bit1
+#     This is the strongest test of all: you control the input, the bit map is
+#     documented, and the relationship is causal and immediate.
+#
+#  4. Enter Cut Man's stage, new style.
+#       -> stage_id must read 0x01   (the note: "01 = Cut Man (New Style)")
+#       -> current_mode must read 0x00 ("00 = New Style")
+#
+#  5. Take a hit.
+#       -> health must go down. The note at 0xaf6af8 carries a "<------ Use" from
+#          the set's author, i.e. it is the one the set really uses.
+#
+#  6. Die on purpose.
+#       -> player_status must read 0x03 ("03 = Dead")
+#       -> lives must go down by one
+#
+#  7. Move left and right.
+#       -> pos_x must rise and fall continuously
+#
+# Every one of those steps that comes out with the documented value is an
+# independent confirmation. If they ALL do, R1b is settled for this game and the
+# achievement layer has a floor. If the first group comes out and one of the
+# loose ones fails, the result is "the linker addresses match and the heap ones
+# do not", which is an extremely useful result and has to be documented as it is.
+
+# ============================================================================
+# behaviour
+# ============================================================================
+
+interval_ms 250
+flush_ms 2000
+module_wait_ms 30000
+main_module_min_text 0x10000
+
+# High on purpose: inputs and position change several times a second, and they
+# are exactly the watches worth the most. 2000 events is ~140 KB of log.
+report_budget 2000
+heartbeat_ms 30000
+
+# Start the log empty instead of appending. Off by default: throwing away the
+# previous session without warning would be an unpleasant surprise.
+#
+# The log always appends (PSP_O_APPEND), so one file can hold several sessions.
+# That breaks nothing and costs a few tens of KB, but it has a sharp edge: the
+# `t=` timestamps restart at zero every session, so a file with three runs in it
+# does not have one timeline, it has three. Reading lines from the wrong session
+# is easy -- it happened once during development.
+#
+# Sessions are separated by the banner:
+#
+#     ========================================
+#     [RA-PSP] plugin started
+#     [RA-PSP] version: 0.1.0-phase1 (built ...)
+#
+# To read a file with several, find the LAST occurrence of "plugin started". Or
+# set log_reset 1 and stop thinking about it.
+log_reset 0
+
+# On: how many user modules this game has is new information, and the module's
+# ranges are what settle the classification above. ~45 lines.
+log_module_list 1
+
+cache_sync 0
+allow_nongame 0
+
+# ============================================================================
+# watches -- the 16 that fit (RA_WATCH_MAX)
+# ============================================================================
+
+# Control. The first word of the code segment. In the first-contact run it read
+# 0xC48C0044, which decodes as  lwc1 $f12, 0x44($a0)  -- a valid MIPS
+# instruction, but NOT the canonical prologue Every Extend Extra gave
+# (0x27BDFFE0 = addiu $sp,$sp,-32). That is not a problem: text_addr is the
+# segment's base, not necessarily a function's entry point. It still works as a
+# control -- it must never change -- but it says less here than it did there, and
+# that has to be noted rather than read as confirmation.
+watch_rel 0x0 4 text_word0_control
+
+# --- the ones with a documented expected value (the important ones) ---
+
+#   note: "Stage ID: 00=Proto Eye 01=Cut Man (New Style) ... 21=Main Menu 22=Stage Select"
+watch_ra 0x00ae7676 1 stage_id
+
+#   note: "Player Inputs: Bit0=Select Bit3=Start Bit4=Up Bit5=Right Bit6=Down Bit7=Left"
+watch_ra 0x00ae7b80 1 inputs_1
+
+#   note: "Player Inputs: Bit0=L Bit1=R Bit6=X Bit7=Triangle"
+watch_ra 0x00ae7b81 1 inputs_2
+
+#   note: "Your Health <------ Use"   (the set's author marks this as the right one)
+watch_ra 0x00af6af8 1 health
+
+#   note: "[8-bit] Lives"
+watch_ra 0x00ae88d9 1 lives
+
+#   note: "Player Status? 01=Normal 02=Uncontrolable 03=Dead 04=Stage Clear"
+watch_ra 0x00af67f4 1 player_status
+
+#   note: "Current mode: 00=New Style 01=Old Style 02=Construction 03=Playtest 04=Challenge"
+watch_ra 0x00ae8957 1 current_mode
+
+#   note: "Current Difficulty (More Consistent): 01=Easy 00=Normal 02=Hard"
+watch_ra 0x00ae8956 1 difficulty
+
+#   note: "Current Character (Definitive One)"
+watch_ra 0x00ae8955 1 character
+
+# --- the continuous ones, to see the value move like a game value ---
+
+#   note: "[16 Bits] Player Position X"
+watch_ra 0x00af680a 2 pos_x
+
+#   note: "[16 Bits] Player Position Y"
+watch_ra 0x00af680e 2 pos_y
+
+#   note: "Score"  (no size marker; read as 32 bits because a one-byte score
+#   makes no sense, and 0xaf67b4 is marked "[32-Bits] Results Score")
+watch_ra 0x00af62f8 4 score
+
+#   note: "[32-Bits] IGT Timer?"
+watch_ra 0x00ae8b10 4 igt_timer
+
+# --- one from each end of the range, to classify the two groups ---
+
+#   note: "Selected Character"  -- the lowest-addressed of the 365 notes
+watch_ra 0x00a6c400 1 selected_char_low
+
+#   note: "[16-Bits] Paused? 67d0 = No, 0000 = Yes"  -- from the loose group
+#   above, the likeliest heap candidate. It is the watch that MAY FAIL, and its
+#   failing is information, not a problem.
+watch_ra 0x0122036c 2 paused_high
+
+# ============================================================================
+# scan: off
+# ============================================================================
+#
+# It is not needed here and would get in the way. We have 15 documented
+# addresses; the scanner exists for the opposite case, when none is known.
+# Switching it off also removes the settle delay, so the watches start reading as
+# soon as the module appears, ~1 s in, and their initial values are already
+# data.
+scan_auto 0
+dump_auto 0

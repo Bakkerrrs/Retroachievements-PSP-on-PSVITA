@@ -1,0 +1,173 @@
+# ra_psp - Mega Man: Powered Up (USA) -- THE FIRST COMPLETE CHAIN
+#
+# Copy over ms0:/RA/RA_PSP.TXT (renaming it).
+#
+# ============================================================================
+# WHAT THIS IS
+# ============================================================================
+#
+# Until now the three pieces worked separately, each verified on hardware:
+#
+#   ra_watch_poll()      detects that a game value changed
+#   ra_mailbox_send()    crosses the PSP -> Vita sandbox         (Spike B)
+#   ra_notify.suprx      turns a line into a SceShell banner     (Spike A)
+#
+# This config joins them. A watch marked `notify` stops being just a log line: it
+# becomes a banner over the game, on screen, in under a second.
+#
+# It is the first time the system does something REAL rather than merely beating.
+# There are no achievements yet -- no rcheevos, no networking, nothing of
+# RetroAchievements. What is being tested is the PATH an achievement will travel:
+# memory -> mailbox -> screen.
+#
+# ============================================================================
+# WHAT TO DO, AND WHAT TO EXPECT
+# ============================================================================
+#
+#  1. Start Adrenaline and enter Mega Man: Powered Up.
+#       -> banner "HELLO ULUS10091 RockmanRockman" when the game is identified
+#
+#  2. Enter Stage Select and then a stage.
+#       -> banner "stage_id 34 -> 1"   (0x22 = Stage Select, 0x01 = Cut Man)
+#          The numbers come out in DECIMAL: the mailbox line IS the banner's
+#          text, and 63 characters leave no room for decoration.
+#
+#  3. Take a hit.
+#       -> banner "health 19 -> 17"    <-- this is the test
+#
+#  4. Die.
+#       -> banners "health 2 -> 0", "player_status 1 -> 3", "lives 2 -> 1" and
+#          "player_status 3 -> 1", in a row, ~800 ms apart.
+#          All five changes of the death sequence have to come out. In the
+#          previous run ONE did: the other four were lost because the brake was
+#          global. If any is missing again, that is the bug.
+#
+# If the health banner shows when you take a hit, the chain is closed.
+#
+# ============================================================================
+# WHAT TO CHECK IF NOTHING SHOWS
+# ============================================================================
+#
+# In order, because Spike B's lesson was that the first question is not why the
+# code fails but whether the code is running:
+#
+#   1. <ms>/RA/logs/RA_PSP.LOG  -- look for "notify: active". If it says
+#                                  "inactive, the mailbox could not be opened",
+#                                  the problem is on the PSP side.
+#   2. <ms>/RA/MAILBOX.TXT      -- if the lines are there, the PSP side did its
+#                                  part and the problem is on the Vita side.
+#   3. <ms>/RA/logs/ra_notify.log -- the suprx's log. It shows whether SceShell
+#                                  is reading the mailbox and what offset it is
+#                                  at.
+#
+# The mailbox is created EMPTY by the Vita side when the console boots, so if it
+# holds old lines from a previous session, ra_notify never started.
+
+# ============================================================================
+# behaviour
+# ============================================================================
+
+interval_ms 250
+flush_ms 2000
+module_wait_ms 30000
+main_module_min_text 0x10000
+
+report_budget 2000
+heartbeat_ms 30000
+log_reset 0
+log_module_list 0
+
+cache_sync 0
+allow_nongame 0
+
+# ============================================================================
+# mailbox and notices
+# ============================================================================
+
+mailbox 1
+
+# Heartbeat off. In Spike B it served to measure the channel's latency and
+# partial reads; now it would get in the way, because every TEST would be a
+# filler banner hiding the real ones. The channel is already measured.
+mailbox_test_ms 0
+
+# Minimum separation between banners OF THE SAME LABEL.
+#
+# 3000 ms is not a round number by accident: in this game `health` drops two at a
+# time when you take hits in succession. What does not fit in the window is NOT
+# thrown away: it is kept and comes out later, and if the label changes again
+# while it waits, the two changes merge into one (28->26->24 comes out as
+# "health 28 -> 24").
+#
+# The clock is PER LABEL, not global. With a global clock the noisiest watch
+# always takes the slot: in the first run with real events that cost ALL THREE
+# player_status events of the whole session -- the death among them -- because
+# `health` changed 10 ms earlier in the same poll. See src/notify.h.
+notify_min_ms 3000
+
+# Minimum separation between ANY two banners: only so two do not overlap on
+# screen. Short on purpose. On death, health, lives and player_status change
+# almost at once; with this all three come out, in a row, over about 2 s.
+notify_gap_ms 800
+
+# Session cap, counted separately from report_budget. They are two different
+# resources: running out of log lines must not switch off the screen, or the
+# other way round.
+notify_budget 200
+
+# ============================================================================
+# watches
+# ============================================================================
+#
+# A fourth `notify` token = this watch shows on screen. Without it, log only.
+#
+# What does NOT carry notify, and why: inputs_1/inputs_2 change several times a
+# second, pos_x/pos_y change while the player moves, and igt_timer changes every
+# frame. As log lines they are useful; as banners they would be unbearable. The
+# addresses are the same as megaman-r1b.txt's, all from
+# retroachievements.org/game/3582's code notes converted with
+# psp = ra + 0x08000000.
+
+# Control. It must never change; if it does, the read path has a problem, and
+# that is a log line to investigate, not a banner.
+watch_rel 0x0 4 text_word0_control
+
+# --- the ones that show on screen ---
+
+#   note: "Your Health <------ Use"
+watch_ra 0x00af6af8 1 health notify
+
+#   note: "[8-bit] Lives"
+watch_ra 0x00ae88d9 1 lives notify
+
+#   note: "Stage ID: 00=Proto Eye 01=Cut Man (New Style) ... 21=Main Menu 22=Stage Select"
+watch_ra 0x00ae7676 1 stage_id notify
+
+#   note: "Player Status? 01=Normal 02=Uncontrolable 03=Dead 04=Stage Clear"
+watch_ra 0x00af67f4 1 player_status notify
+
+# --- the ones that only go to the log ---
+
+#   note: "Player Inputs: Bit0=Select Bit3=Start Bit4=Up Bit5=Right Bit6=Down Bit7=Left"
+watch_ra 0x00ae7b80 1 inputs_1
+
+#   note: "Current mode: 00=New Style 01=Old Style 02=Construction 03=Playtest 04=Challenge"
+watch_ra 0x00ae8957 1 current_mode
+
+#   note: "Current Difficulty (More Consistent): 01=Easy 00=Normal 02=Hard"
+watch_ra 0x00ae8956 1 difficulty
+
+#   note: "Current Character (Definitive One)"
+watch_ra 0x00ae8955 1 character
+
+#   note: "[16 Bits] Player Position X"
+watch_ra 0x00af680a 2 pos_x
+
+#   note: "Score"
+watch_ra 0x00af62f8 4 score
+
+# ============================================================================
+# scan: off
+# ============================================================================
+scan_auto 0
+dump_auto 0

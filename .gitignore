@@ -1,0 +1,44 @@
+*.o
+*.elf
+*.prx
+*.sfo
+*.SFO
+src/exports.c
+out/
+EBOOT.PBP
+PARAM.SFO
+*.log
+*.LOG
+
+# Vita side
+*.suprx
+*.skprx
+*.velf
+*.self
+route-a/vita/*/build/
+
+# host test binaries
+tests/host_test
+tests/auth_test
+tests/auth_test_tmp.txt
+
+# RetroAchievements credentials: never versioned.
+ra_psp_auth.txt
+CHEEVOS.TXT
+*.cheevos.txt
+tests/.bench/
+tests/patch_wire.bin
+tests/httpbody_test
+tests/patch_body.json
+tests/patch_expected.txt
+tests/setjson_test
+tests/patch_expected.id
+tests/setjson_tmp.*
+tests/patch_wire_gz.bin
+tests/fixtures/
+tests/inflate_test
+tests/dl_test.*
+
+# Python bytecode caches.
+__pycache__/
+*.pyc
