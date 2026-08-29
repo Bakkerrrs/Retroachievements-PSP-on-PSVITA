@@ -1,1 +1,10 @@
+# PLUGINS.TXT -- for a CFW that uses this file (ARK-4 on a real PSP).
+#
+# THIS IS NOT THE FILE ADRENALINE USES. Adrenaline is the target platform, and
+# it reads seplugins/game.txt with a different format entirely:
+#
+#     ms0:/seplugins/ra_psp.prx 1
+#
+# See dist/game.txt.README. Putting the line below into game.txt loads nothing,
+# and it fails silently: no log, no mailbox, no banners.
 game, ms0:/SEPLUGINS/ra_psp.prx, on

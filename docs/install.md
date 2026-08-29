@@ -18,13 +18,19 @@ Everything was developed and verified against Adrenaline. See
 make dist
 ```
 
-That leaves an `out/` directory with the three destinations already separated:
+That leaves an `out/` directory with the three destinations already separated.
+
+**Everything goes on the Vita.** There is no second device: Adrenaline serves
+the emulated PSP's memory stick out of a folder on the Vita, so what the PSP
+calls `ms0:/` is `ux0:pspemu/` when you are looking at it from the Vita. Same
+place, two names — worth fixing in your head now, because the logs speak in
+`ms0:` and the file manager speaks in `ux0:pspemu`.
 
 ```
-out/SEPLUGINS/ra_psp.prx        →  ms0:/SEPLUGINS/
-out/RA/RA_PSP.TXT               →  ux0:pspemu/RA/
-out/RA/ra_psp_auth.txt.EXAMPLE  →  ux0:pspemu/RA/   (rename it, see step 4)
-out/tai/*.suprx                 →  ur0:tai/
+out/seplugins/ra_psp.prx        →  ux0:pspemu/seplugins/   (= ms0:/seplugins/)
+out/RA/RA_PSP.TXT               →  ux0:pspemu/RA/          (= ms0:/RA/)
+out/RA/ra_psp_auth.txt.EXAMPLE  →  ux0:pspemu/RA/          (rename it, see step 4)
+out/tai/*.suprx                 →  ur0:tai/                (the Vita's own plugins)
 ```
 
 `make dist` needs both toolchains. If you only have one, `make psp` and
@@ -32,20 +38,26 @@ out/tai/*.suprx                 →  ur0:tai/
 
 ## 2. The PSP plugin
 
-Copy `ra_psp.prx` to `ms0:/SEPLUGINS/` and register it so Adrenaline loads it for
-games. In `ms0:/seplugins/game.txt`:
+Copy `ra_psp.prx` to `ux0:pspemu/seplugins/` and register it so Adrenaline loads
+it for games. In `ux0:pspemu/seplugins/game.txt` — create it if it is not there:
 
 ```
 ms0:/seplugins/ra_psp.prx 1
 ```
 
-On a CFW that uses `PLUGINS.TXT` instead, the line is:
+The path inside the file is written the way the PSP sees it, even though you are
+editing from the Vita. The trailing `1` enables it.
+
+**Do not use the `PLUGINS.TXT` form here.** A different CFW — ARK-4, on real PSP
+hardware — uses this instead:
 
 ```
 game, ms0:/SEPLUGINS/ra_psp.prx, on
 ```
 
-The `game` runlevel covers UMD/ISO games and homebrew.
+Put that line in `game.txt` and nothing loads, with no error anywhere: they are
+two different plugin loaders that happen to do the same job. See
+[`dist/game.txt.README`](../dist/game.txt.README).
 
 ## 3. The Vita modules
 
@@ -125,9 +137,9 @@ Start the game and give it a minute. On a game whose set has never been
 downloaded, the first session goes:
 
 ```
-banner   "RA: downloading this game's achievements..."
-banner   "RA: achievements downloaded, they count now"
-banner   "HELLO ULUS10091 RockmanRockman 3582"
+banner   "RA: downloading achievements..."
+banner   "RA: achievements ready"
+banner   "Mega Man: Powered Up"
 ```
 
 and from then on, an unlock banner whenever you earn something. Downloading the

@@ -1,0 +1,122 @@
+ra_psp -- installation
+======================
+
+RetroAchievements for PSP games, on a PS Vita running Adrenaline.
+
+
+READ THIS FIRST: THERE IS ONLY ONE DEVICE
+-----------------------------------------
+
+Everything is copied to the VITA. You never touch a PSP.
+
+Adrenaline emulates a PSP inside the Vita, and it serves that emulated PSP's
+memory stick out of a folder on the Vita:
+
+    what the PSP sees          what you actually copy to
+    ------------------         ------------------------------
+    ms0:/                 IS   ux0:pspemu/
+
+
+You will use two areas of the Vita:
+
+    ur0:tai/          the Vita's own plugins   (taiHEN)
+    ux0:pspemu/       the emulated PSP's card  (Adrenaline)
+
+
+STEP 1 -- COPY THE FILES
+------------------------
+
+Three folders, straight across:
+
+    out/tai/*.suprx        ->  ur0:tai/ (4 files in total)
+    out/seplugins/*.prx    ->  ux0:pspemu/seplugins/ (1 file in total)
+    out/RA/*               ->  ux0:pspemu/RA/ (2 files in total)
+
+Create any folder that is not already there -- seplugins/ and RA/ usually are
+not. Use whatever you normally use to reach the Vita's filesystem: VitaShell
+over USB, FTP, or the SD card in a reader.
+
+
+STEP 2 -- ENABLE THE PSP PLUGIN
+-------------------------------
+
+File:   ux0:pspemu/seplugins/game.txt      (create it if it does not exist)
+Add:
+
+    ms0:/seplugins/ra_psp.prx 1
+
+The path is written the way the PSP sees it -- ms0: -- even though you are
+editing the file from the Vita. The trailing 1 turns it on.
+
+CAREFUL: some guides show "game, ms0:/SEPLUGINS/ra_psp.prx, on". That is a
+DIFFERENT plugin loader (ARK-4, on a real PSP) and it does nothing here. If you
+use that line, nothing loads and there is no error anywhere.
+
+
+STEP 3 -- ENABLE THE VITA MODULES
+---------------------------------
+
+File:   ur0:tai/config.txt
+Add:
+
+    *main
+    ur0:tai/ra_spike_a2.suprx
+
+    *PSPEMUCFW
+    ur0:tai/ra_adren.suprx
+
+*main is the Vita's own shell, which draws the banners.
+*PSPEMUCFW is Adrenaline, which does the downloading.
+
+Only those TWO are listed, even though you copied four .suprx files.
+ra_notify.suprx and ra_fetch.suprx are deliberately left out: the two above
+start them at the right moment. Listing them here stops them loading at all.
+
+If your setup reads ux0:tai/config.txt instead of ur0:tai/, use that one -- and
+then put the .suprx files in ux0:tai/ to match.
+
+Reboot the Vita so taiHEN re-reads the new config file.
+
+
+STEP 4 -- YOUR RETROACHIEVEMENTS ACCOUNT
+----------------------------------------
+
+Rename:  ux0:pspemu/RA/ra_psp_auth.txt.EXAMPLE
+     to: ux0:pspemu/RA/ra_psp_auth.txt
+
+Put your username and password in it. On the first successful login the plugin
+exchanges them for an API token and rewrites the file WITHOUT the password.
+
+Skip this step and nothing is reported to your account: banners still appear,
+achievements still unlock locally, and the account is untouched.
+
+
+THAT IS ALL -- START A GAME
+---------------------------
+
+The first time you play a game the console identifies it, downloads its
+achievements and starts counting, in that same session. No PC step. Expect for example:
+
+    RA: downloading achievements...    about 16 seconds
+    RA: achievements ready
+    Mega Man: Powered Up            the game name, once its set is loaded
+    RA: <achievement name>         each time you unlock one
+
+
+IF SOMETHING DOES NOT HAPPEN
+----------------------------
+
+Five logs, all in  ux0:pspemu/RA/logs/ . Read them in this order and the first
+one that is wrong is the one to fix:
+
+    ra_spike_a2.log   did the Vita-side loader start?
+    ra_adren.log      did the Adrenaline-side loader start?
+    ra_fetch.log      did the achievements download?
+    ra_notify.log     banners, session, and reporting to your account
+    RA_PSP.LOG        the game, its memory, and the achievements themselves
+
+No RA_PSP.LOG at all means step 2 did not take effect: the PSP plugin never ran.
+ra_notify.log opens with a survey of the PSP side that tells you exactly which
+file is missing, so start there.
+
+docs/troubleshooting.md maps each symptom to the log that explains it.
