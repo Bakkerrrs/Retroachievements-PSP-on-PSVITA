@@ -1,7 +1,5 @@
 # ra_psp — RetroAchievements for PSP games
 
-[![build](../../actions/workflows/build.yml/badge.svg)](../../actions/workflows/build.yml)
-
 Unlock RetroAchievements while playing PSP games on a PlayStation Vita running
 Adrenaline. Achievements are evaluated on the console, banners are drawn natively
 over the running game, and unlocks are reported to your RetroAchievements account.
